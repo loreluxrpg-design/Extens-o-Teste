@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quadro de Investigação</title>
+<style>
+:root{--bg:#16262c;--panel:#1f343b;--ink:#efe9da;--mut:#9fb0b3;--red:#d4493a;--line:#33505a}
+*{box-sizing:border-box}body{margin:0;padding:12px;background:var(--bg);color:var(--ink);font:14px/1.4 Georgia,serif}
+h2{font-size:15px;margin:14px 0 6px;font-weight:700}h2:first-child{margin-top:0}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px;margin-bottom:10px}
+input,textarea,select{width:100%;margin:3px 0;padding:8px;border-radius:4px;border:1px solid var(--line);background:#0f1c20;color:var(--ink);font:inherit}
+button{padding:9px 10px;border:0;border-radius:4px;background:#2c4a54;color:var(--ink);font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--red)}
+button.main{background:var(--red);color:#fff;font-weight:700;width:100%}
+.row{display:flex;gap:6px;flex-wrap:wrap}.row>*{flex:1 1 40%}
+.chk{display:flex;align-items:center;gap:6px}.chk input{width:auto}
+#st{color:var(--mut);font-size:13px}.gm{display:none}body.gm-on .gm{display:block}
+</style></head><body>
+<div class="box gm"><button id="fundo">Colocar fundo de cortiça</button></div>
+<div class="box"><h2>Novo cartão</h2>
+<select id="tipo"></select><input id="tit" placeholder="Título (ex.: Sr. Valdomiro)"><input id="foto" placeholder="Link da foto (só Suspeito, opcional)"><textarea id="nota" rows="3" placeholder="O que se sabe?"></textarea>
+<label class="chk gm"><input type="checkbox" id="oculto"> Criar oculto (só o mestre vê)</label>
+<button class="main" id="criar">Criar cartão</button></div>
+
+<div class="box"><h2>Selecionados</h2><div id="st">Nenhum cartão selecionado.</div>
+<select id="fio"></select><button class="main" id="ligar">Ligar com fio</button>
+<div class="row"><button id="desligar">Cortar fios</button><button id="circulo">Organizar em círculo</button>
+<button id="conf">Confirmar</button><button id="desc">Descartar</button><button id="reset">Voltar a pendente</button></div>
+<div class="gm"><div class="row"><button id="rev">Revelar</button><button id="ocu">Ocultar</button></div></div></div>
+
+<div class="box"><h2>Teste de investigação</h2>
+<div class="row"><input id="mod" type="number" value="0" aria-label="Bônus"><input id="cd" type="number" value="12" aria-label="Dificuldade"></div>
+<div id="st2" style="color:var(--mut);font-size:13px">Bônus e dificuldade (CD). Sucesso revela os cartões ocultos selecionados. 20 natural também os confirma. 1 natural os oculta de novo.</div>
+<button class="main" id="rolar">Rolar d20</button></div>
+<div class="box"><h2>Quadro</h2><div id="resumo" style="color:var(--mut)"></div></div>
+<script type="module">
+import OBR,{buildImage,buildText,buildConnector} from "https://esm.sh/@owlbear-rodeo/sdk@3.1.0";
+const K="com.investigacao.quadro";
+const T={suspeito:["Suspeito","polaroid.png",210,250,[15,178,180,62]],pista:["Pista","postit.png",190,190,[12,20,166,150]],local:["Local","papel.png",260,180,[15,20,230,140]],evento:["Evento","jornal.png",280,200,[90,50,185,140]],segredo:["Segredo","pasta.png",260,190,[15,42,230,130]]};
+const FIOS={certeza:["Certeza (vermelho)","#b3261e"],suspeita:["Suspeita (amarelo)","#e0a100"],relacao:["Relação (azul)","#2f6db5"]};
+const $=i=>document.getElementById(i);
+for(const [k,v] of Object.entries(T))$("tipo").add(new Option(v[0],k));
+for(const [k,v] of Object.entries(FIOS))$("fio").add(new Option(v[0],k));
+const isCard=i=>i.metadata&&i.metadata[K]&&i.metadata[K].tipo;
+const sel=async()=>{const ids=(await OBR.player.getSelection())||[];return OBR.scene.items.getItems(i=>ids.includes(i.id)&&isCard(i))};
+const note=(m,t)=>OBR.notification.show(m,t);
+const touches=(i,ids)=>i.type==="CONNECTOR"&&(ids.includes(i.start&&i.start.item)||ids.includes(i.end&&i.end.item));
+const load=u=>new Promise((r,j)=>{const m=new Image();m.onload=()=>r(m);m.onerror=j;m.src=u});
+const url=n=>new URL(n,location.href).href;
+const mime=u=>/\.png/i.test(u)?"image/png":/\.webp/i.test(u)?"image/webp":"image/jpeg";
+OBR.onReady(async()=>{
+ if(await OBR.player.getRole()==="GM")document.body.classList.add("gm-on");
+ const sd=await OBR.scene.grid.getDpi();
+ const fit=async(u,bw,bh,c)=>{const m=await load(u),k=Math.min(bw/m.naturalWidth,bh/m.naturalHeight);
+  return buildImage({url:u,mime:mime(u),width:m.naturalWidth,height:m.naturalHeight},{dpi:sd/k,offset:{x:m.naturalWidth/2,y:m.naturalHeight/2}}).position(c)};
+ const asset=(n,w,h,c)=>fit(url(n),w,h,c);
+ const refresh=async()=>{
+  const all=await OBR.scene.items.getItems(isCard),s=await sel(),c=x=>all.filter(i=>i.metadata[K].status===x).length;
+  $("resumo").textContent=`${all.length} cartões · ${c("confirmado")} confirmados · ${c("descartado")} descartados · ${all.filter(i=>!i.visible).length} ocultos`;
+  $("st").textContent=s.length?`${s.length} selecionado(s): ${s.map(i=>i.metadata[K].titulo).join(", ")}`:"Nenhum cartão selecionado. Toque num cartão no mapa.";
+ };
+ OBR.scene.items.onChange(refresh);OBR.player.onChange(refresh);refresh();
+ OBR.broadcast.onMessage(K+"/roll",e=>note(e.data.msg,e.data.ok?"SUCCESS":"ERROR"));
+ const center=async()=>OBR.viewport.inverseTransformPoint({x:await OBR.viewport.getWidth()/2,y:await OBR.viewport.getHeight()/2});
+
+ $("fundo").onclick=async()=>{const c=await center();
+  const b=(await asset("cortica.png",3072,3072,c)).layer("MAP").locked(true).name("Cortiça").build();
+  await OBR.scene.items.addItems([b]);};
+
+ $("criar").onclick=async()=>{
+  const tipo=$("tipo").value,[,img,w,h,[ox,oy,tw,th]]=T[tipo],tit=$("tit").value.trim()||T[tipo][0],nt=$("nota").value.trim();
+  const vis=!($("oculto")&&$("oculto").checked),c0=await center();
+  const c={x:c0.x+Math.random()*80-40,y:c0.y+Math.random()*80-40},tl={x:c.x-w/2,y:c.y-h/2},out=[];
+  const card=(await asset(img,w,h,c)).layer("NOTE").visible(vis).metadata({[K]:{tipo,titulo:tit,status:"pendente"}}).build();
+  if(tipo==="suspeito"){let fu=$("foto").value.trim()||url("foto.png"),ph;
+   try{ph=await fit(fu,170,160,{x:tl.x+95,y:tl.y+90})}catch(e){note("Link da foto inválido. Usei a foto padrão.","WARNING");ph=await fit(url("foto.png"),170,160,{x:tl.x+95,y:tl.y+90})}
+   out.push(ph.layer("NOTE").attachedTo(card.id).visible(vis).locked(true).build());}
+  out.push(card);
+  const tx=buildText().textType("PLAIN").plainText(tipo==="suspeito"?tit:tit+(nt?"\n"+nt:"")).width(tw).height(th).position({x:tl.x+ox,y:tl.y+oy}).attachedTo(card.id).layer("TEXT").visible(vis).locked(true).build();
+  Object.assign(tx.text.style,{fillColor:"#1b1b1b",fillOpacity:1,textAlign:"CENTER",textAlignVertical:"MIDDLE",fontSize:tipo==="suspeito"?22:18,padding:4});
+  out.push(tx);
+  out.push((await asset("tachinha.png",36,36,{x:c.x,y:tl.y+14})).layer("ATTACHMENT").attachedTo(card.id).visible(vis).locked(true).build());
+  await OBR.scene.items.addItems(out);$("tit").value="";$("nota").value="";$("foto").value="";
+ };
+ $("ligar").onclick=async()=>{
+  const s=await sel();if(s.length<2)return note("Selecione 2 ou mais cartões.","WARNING");
+  const cor=FIOS[$("fio").value][1],out=[];
+  for(let n=0;n<s.length-1;n++)out.push(buildConnector().startItem({id:s[n].id}).endItem({id:s[n+1].id}).style({strokeColor:cor,strokeWidth:6,strokeOpacity:1,strokeDash:[]}).layer("CONNECTOR").visible(s[n].visible&&s[n+1].visible).build());
+  await OBR.scene.items.addItems(out);
+ };
+ $("desligar").onclick=async()=>{const ids=(await sel()).map(i=>i.id);
+  await OBR.scene.items.deleteItems((await OBR.scene.items.getItems(i=>touches(i,ids))).map(i=>i.id));};
+ const estado=st=>async()=>{const s=await sel(),ids=s.map(i=>i.id);
+  await OBR.scene.items.deleteItems((await OBR.scene.items.getItems(i=>i.metadata[K+"/carimbo"]&&ids.includes(i.attachedTo))).map(i=>i.id));
+  await OBR.scene.items.updateItems(i=>ids.includes(i.id),it=>it.forEach(i=>{i.metadata[K].status=st}));
+  if(st==="pendente")return;
+  const out=[];for(const i of s){const n=st==="confirmado"?"carimbo_ok.png":"carimbo_no.png";
+   out.push((await asset(n,211,111,{x:i.position.x,y:i.position.y+10})).layer("ATTACHMENT").attachedTo(i.id).visible(i.visible).locked(true).disableHit(true).metadata({[K+"/carimbo"]:1}).build());}
+  await OBR.scene.items.addItems(out);};
+ $("conf").onclick=estado("confirmado");$("desc").onclick=estado("descartado");$("reset").onclick=estado("pendente");
+ const vis=async(v,ids)=>OBR.scene.items.updateItems(i=>ids.includes(i.id)||ids.includes(i.attachedTo)||touches(i,ids),it=>it.forEach(i=>i.visible=v));
+ $("rev").onclick=async()=>vis(true,(await sel()).map(i=>i.id));
+ $("ocu").onclick=async()=>vis(false,(await sel()).map(i=>i.id));
+ $("circulo").onclick=async()=>{const s=await sel();if(s.length<3)return note("Selecione 3 ou mais cartões.","WARNING");
+  const cx=s.reduce((a,i)=>a+i.position.x,0)/s.length,cy=s.reduce((a,i)=>a+i.position.y,0)/s.length,r=Math.max(350,s.length*80),d={};
+  s.forEach((i,n)=>{const a=2*Math.PI*n/s.length-Math.PI/2;d[i.id]={x:cx+r*Math.cos(a)-i.position.x,y:cy+r*Math.sin(a)-i.position.y}});
+  await OBR.scene.items.updateItems(i=>d[i.id]||d[i.attachedTo],it=>it.forEach(i=>{const o=d[i.id]||d[i.attachedTo];i.position={x:i.position.x+o.x,y:i.position.y+o.y}}));};
+ $("rolar").onclick=async()=>{
+  const d=1+Math.floor(Math.random()*20),mod=+$("mod").value||0,cd=+$("cd").value||0,tot=d+mod,ok=tot>=cd&&d!==1;
+  const nome=await OBR.player.getName(),s=await sel(),ids=s.map(i=>i.id);let extra="";
+  if(ok&&ids.length){await vis(true,ids);extra=" Revelou pistas!";if(d===20){await estado("confirmado")();extra+=" Crítico: confirmado!"}}
+  if(d===1&&ids.length){await vis(false,ids);extra=" Falha crítica: a pista some.";}
+  OBR.broadcast.sendMessage(K+"/roll",{ok,msg:`${nome} rolou ${d}${mod?(mod>0?"+":"")+mod:""} = ${tot} (CD ${cd}) — ${ok?"sucesso":"falha"}.${extra}`},{destination:"ALL"});
+ };
+});
+</script></body></html>
