@@ -1,7 +1,0 @@
-{
-  "name": "Quadro de Investigação",
-  "version": "1.0.0",
-  "manifest_version": 1,
-  "description": "Cartões, fios, segredos ocultos e testes de investigação.",
-  "action": { "title": "Investigação", "icon": "icon.svg", "popover": "index.html", "height": 640, "width": 340 }
-}
